@@ -55,8 +55,7 @@ def make_optimizer(model):
 
 def train_loader():
     return torch.utils.data.DataLoader(ParcelImages("train"), batch_size=BATCH_SIZE,
-                                       shuffle=True, num_workers=NUM_WORKERS,
-                                       persistent_workers=NUM_WORKERS > 0)
+                                       shuffle=True, num_workers=0)
 
 
 def infer_loader():

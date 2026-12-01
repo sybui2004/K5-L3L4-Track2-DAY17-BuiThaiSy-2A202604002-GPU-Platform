@@ -1,0 +1,11 @@
+{
+  "source": "bench_train-workers0.json",
+  "gpu": "NVIDIA GeForce RTX 3050 Laptop GPU",
+  "valid": true,
+  "X_gpu_img_s": 6830.53577316975,
+  "batch": 128,
+  "p50_ms": 13.173350002034567,
+  "p95_ms": 13.240499974926934,
+  "T_cold_s": 12.692419200000586,
+  "time": 1796121693.5047913
+}
