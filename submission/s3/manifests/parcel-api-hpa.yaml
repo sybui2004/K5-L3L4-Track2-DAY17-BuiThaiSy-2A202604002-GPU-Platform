@@ -1,0 +1,21 @@
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: parcel-api
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: parcel-api
+  minReplicas: 2
+  maxReplicas: 5
+  metrics:
+    - type: Pods
+      pods:
+        metric:
+          # Gauge theo pod, do adapter công bố qua custom.metrics.k8s.io.
+          name: parcel_api_in_flight_requests
+        target:
+          type: AverageValue
+          # 20 request đồng thời ở tải đỉnh / 5 pod.
+          averageValue: "4"

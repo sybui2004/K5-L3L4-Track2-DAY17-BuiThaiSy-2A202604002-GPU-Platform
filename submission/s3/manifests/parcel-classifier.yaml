@@ -1,0 +1,35 @@
+apiVersion: serving.kserve.io/v1beta1
+kind: InferenceService
+metadata:
+  name: parcel-classifier
+  annotations:
+    serving.kserve.io/deploymentMode: Standard
+spec:
+  predictor:
+    minReplicas: 1
+    maxReplicas: 1
+    containers:
+      - name: kserve-container
+        image: nvcr.io/nvidia/tritonserver:25.03-py3
+        command: ["tritonserver"]
+        args: ["--model-repository=/models", "--http-port=8080"]
+        ports:
+          - containerPort: 8080
+        resources:
+          limits:
+            nvidia.com/gpu: 1
+        readinessProbe:
+          httpGet:
+            path: /v2/models/parcel-classifier/ready
+            port: 8080
+          periodSeconds: 2
+        volumeMounts:
+          - name: models
+            mountPath: /models
+            readOnly: true
+    volumes:
+      - name: models
+        persistentVolumeClaim:
+          # Kho Triton chứa parcel-classifier/1/ và config.pbtxt của model.
+          # Cấu hình model_warmup, max_batch_size 16 và max_queue_delay_microseconds 15000.
+          claimName: parcel-models

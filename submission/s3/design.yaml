@@ -1,0 +1,66 @@
+﻿# Kịch bản thiết kế LogiX-VN. Mỗi request mang một ảnh, nên 1 img/s = 1 request/s.
+app:
+  name: "LogiX-VN – phân loại ảnh kiện hàng"
+  one_line: "Camera tại trạm chia chọn gửi ảnh kiện hàng tới ResNet-18 và nhận nhãn để điều khiển bộ phân luồng."
+load:
+  peak_rps: 1000
+  peak_to_avg: 4
+  slo_p95_ms: 200
+  assumption_why: >-
+    Giả định mở rộng từ một lên 100 trạm, mỗi trạm gửi tối đa 10 ảnh/s vào giờ cao điểm.
+    Trong cả ngày, lưu lượng trung bình giả định bằng 25% mức đỉnh (250 ảnh/s).
+    SLO 200 ms tính từ lúc cổng nhận ảnh đến khi trả nhãn, theo ngân sách phản hồi giả định của băng chuyền.
+tiers:
+  - name: parcel-api
+    kind: Deployment
+    bound: io
+    load_share: 1.0
+    per_replica_rps: 300  # Giả định cho một pod nhận ảnh, kiểm tra ID và chuyển tiếp; cần load test.
+    target_util: 0.70
+    replicas_peak: 5
+    replicas_min: 2       # Hai pod trên hai node để bảo trì luân phiên.
+    latency_s: 0.020      # Thời gian trung bình giả định ở cổng, không gồm thời gian tại GPU.
+    in_flight: 20
+    cold_start_s: 2       # Giả định pod đã có sẵn image trên node.
+    scale_signal: concurrency
+    gpu: {type: none, per_replica: 0, sharing: none}
+
+  - name: parcel-classifier
+    kind: InferenceService
+    bound: gpu
+    load_share: 1.0
+    # S1 baseline đạt 2370 img/s ở batch 16. Dùng 2000 rps làm giả định
+    # cho serving với batch động tối đa 16, timeout gom batch 15 ms.
+    # Mức 6831 img/s của batch 128 được lưu ở evidence để đối chiếu.
+    per_replica_rps: 2000
+    target_util: 0.70
+    replicas_peak: 1
+    replicas_min: 1
+    latency_s: 0.025      # Trung bình giả định, gồm chờ gom batch và suy luận.
+    in_flight: 25
+    cold_start_s: 12.692419200000586  # Dùng số đo S1 để dự trù thời gian thay worker.
+    # Mất GPU duy nhất ở đỉnh tải: ceil(1000 × 12.6924) = 12693 ảnh đến trong lúc khởi động.
+    # Trạm chuyển sang phân luồng thủ công khi quá hạn 200 ms; lưu ảnh để xử lý bù.
+    scale_signal: queue_depth
+    gpu: {type: "NVIDIA GeForce RTX 3050 Laptop GPU", per_replica: 1, sharing: dedicated}
+
+evidence:
+  from_s1: {X_gpu_img_s: 6830.53577316975, T_cold_s: 12.692419200000586}
+  from_s2: {queue_policy_p95_wait_s: 12, cpu_policy_p95_wait_s: 206}
+
+cost:
+  gpu_hour_usd: 0.25  # Giả định chi phí nội bộ trên một GPU-giờ, chưa gồm API, mạng và lưu trữ.
+  gpu_hours_per_day_min: 24
+  gpu_hours_per_day_peak: 24  # Một GPU đủ công suất ở peak theo giả định trên.
+  usd_per_1k_requests: 0.000278  # 24 × 0.25 USD / (250 rps × 86400 s / 1000).
+
+failure_modes:
+  - what: "Camera gửi lại cùng ảnh sau khi request hết hạn."
+    detect: "Đếm số request lặp theo cặp mã trạm và ID khung hình."
+    respond: "Trả kết quả đã lưu cho ID đó và chỉ phát lệnh phân luồng một lần."
+  - what: "GPU khởi động lại trong khi băng chuyền vẫn gửi ảnh."
+    detect: "Theo dõi số replica sẵn sàng và tuổi ảnh cũ nhất trong hàng đợi."
+    respond: "Chỉ đánh dấu ready sau lượt suy luận thử; khi hết hạn, chuyển kiện sang làn thủ công và bỏ lệnh phân luồng đến muộn."
+  - what: "Camera bị lệch góc hoặc bẩn ống kính làm nhãn phân loại kém tin cậy."
+    detect: "Theo dõi tỷ lệ dự đoán dưới ngưỡng tin cậy theo từng camera và kiểm tra mẫu ảnh bị loại."
+    respond: "Cách ly luồng ảnh của trạm lỗi, đưa kiện sang làn kiểm tra và hiệu chỉnh camera trước khi mở lại."

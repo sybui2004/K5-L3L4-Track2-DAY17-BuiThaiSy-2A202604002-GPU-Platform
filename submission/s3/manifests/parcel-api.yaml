@@ -1,0 +1,47 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: parcel-api
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: parcel-api
+  template:
+    metadata:
+      labels:
+        app: parcel-api
+    spec:
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: DoNotSchedule
+          labelSelector:
+            matchLabels:
+              app: parcel-api
+      containers:
+        - name: api
+          # Image ứng dụng do đội triển khai cung cấp.
+          image: parcel-api:1.0.0
+          env:
+            - name: CLASSIFIER_INFER_URL
+              value: http://parcel-classifier-predictor/v2/models/parcel-classifier/infer
+          ports:
+            - name: http
+              containerPort: 8080
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: http
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: parcel-api
+spec:
+  selector:
+    app: parcel-api
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
